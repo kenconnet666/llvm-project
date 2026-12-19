@@ -19,7 +19,11 @@
 #include <mutex>
 #include <shared_mutex>
 
-#if defined(__APPLE__)
+// On Windows, use SRWLOCK (see lib/Support/RWMutex.cpp): libc++'s
+// std::shared_mutex takes an internal mutex exclusively in every lock_shared()
+// and unlock_shared(), so concurrent readers serialize on it, while readers of
+// an SRWLOCK in shared mode do not block each other.
+#if defined(__APPLE__) || defined(_WIN32)
 #define LLVM_USE_RW_MUTEX_IMPL
 #endif
 

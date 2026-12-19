@@ -34,7 +34,51 @@ bool RWMutexImpl::try_lock() { return true; }
 
 #else
 
-#if defined(HAVE_PTHREAD_H) && defined(HAVE_PTHREAD_RWLOCK_INIT)
+#if defined(_WIN32)
+
+#include "llvm/Support/Windows/WindowsSupport.h"
+
+// An SRWLOCK is pointer-sized and its initial state is all zeros, so it lives
+// directly in data_.
+static_assert(sizeof(SRWLOCK) == sizeof(void *), "SRWLOCK must fit in data_");
+
+static PSRWLOCK srwlock(void *&data) {
+  return reinterpret_cast<PSRWLOCK>(&data);
+}
+
+RWMutexImpl::RWMutexImpl() { InitializeSRWLock(srwlock(data_)); }
+
+RWMutexImpl::~RWMutexImpl() = default;
+
+bool RWMutexImpl::lock_shared() {
+  AcquireSRWLockShared(srwlock(data_));
+  return true;
+}
+
+bool RWMutexImpl::unlock_shared() {
+  ReleaseSRWLockShared(srwlock(data_));
+  return true;
+}
+
+bool RWMutexImpl::try_lock_shared() {
+  return TryAcquireSRWLockShared(srwlock(data_)) != 0;
+}
+
+bool RWMutexImpl::lock() {
+  AcquireSRWLockExclusive(srwlock(data_));
+  return true;
+}
+
+bool RWMutexImpl::unlock() {
+  ReleaseSRWLockExclusive(srwlock(data_));
+  return true;
+}
+
+bool RWMutexImpl::try_lock() {
+  return TryAcquireSRWLockExclusive(srwlock(data_)) != 0;
+}
+
+#elif defined(HAVE_PTHREAD_H) && defined(HAVE_PTHREAD_RWLOCK_INIT)
 
 #include <cassert>
 #include <cstdlib>
