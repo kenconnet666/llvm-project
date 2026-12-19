@@ -2058,8 +2058,15 @@ template <typename PEHeaderTy> void Writer::writeHeader() {
 }
 
 void Writer::openFile(StringRef path) {
+  unsigned flags = FileOutputBuffer::F_executable;
+#ifdef _WIN32
+  // Build the image in memory and write it out once on commit (as ELF's
+  // --mmap-output-file): creating, mapping, unmapping and renaming a temporary
+  // file costs more on Windows.
+  flags |= FileOutputBuffer::F_mmap;
+#endif
   Expected<std::unique_ptr<FileOutputBuffer>> bufferOrErr =
-      FileOutputBuffer::create(path, fileSize, FileOutputBuffer::F_executable);
+      FileOutputBuffer::create(path, fileSize, flags);
   if (!bufferOrErr) {
     Err(ctx) << "failed to open " << path << ": "
              << toString(bufferOrErr.takeError());

@@ -378,7 +378,13 @@ Expected<FileBufferByteStream> MSFBuilder::commit(StringRef Path,
                                         Layout.SB->BlockSize));
   }
 
-  auto OutFileOrError = FileOutputBuffer::create(Path, FileSize);
+  unsigned Flags = 0;
+#ifdef _WIN32
+  // Build the file in memory and write it out once on commit: a temporary
+  // memory-mapped file costs more on Windows.
+  Flags |= FileOutputBuffer::F_mmap;
+#endif
+  auto OutFileOrError = FileOutputBuffer::create(Path, FileSize, Flags);
   if (auto EC = OutFileOrError.takeError())
     return std::move(EC);
 

@@ -97,16 +97,42 @@ public:
 
     using namespace sys::fs;
     int FD;
-    std::error_code EC;
     if (auto EC =
-            openFileForWrite(FinalPath, FD, CD_CreateAlways, OF_Delete, Mode))
+            openFileForWrite(FinalPath, FD, CD_CreateAlways, OF_Delete, Mode)) {
+      // The output may be in use (e.g. a running executable on Windows, or a
+      // PDB opened by a debugger) so that it cannot be opened for writing, but
+      // it can still be replaced by a rename, as OnDiskBuffer does.
+      if (is_regular_file(FinalPath))
+        return commitViaTempFile();
       return errorCodeToError(EC);
+    }
     raw_fd_ostream OS(FD, /*shouldClose=*/true, /*unbuffered=*/true);
     OS << StringRef((const char *)Buffer.base(), BufferSize);
     return Error::success();
   }
 
 private:
+  // Write the buffer to a temporary file and rename it over the output
+  // (TempFile::keep moves a destination that is in use out of the way on
+  // Windows).
+  Error commitViaTempFile() {
+    Expected<fs::TempFile> FileOrErr =
+        fs::TempFile::create(FinalPath + ".tmp%%%%%%%", Mode);
+    if (!FileOrErr)
+      return FileOrErr.takeError();
+    fs::TempFile File = std::move(*FileOrErr);
+    {
+      raw_fd_ostream OS(File.FD, /*shouldClose=*/false, /*unbuffered=*/true);
+      OS << StringRef((const char *)Buffer.base(), BufferSize);
+      if (std::error_code EC = OS.error()) {
+        OS.clear_error();
+        consumeError(File.discard());
+        return errorCodeToError(EC);
+      }
+    }
+    return File.keep(FinalPath);
+  }
+
   // Buffer may actually contain a larger memory block than BufferSize
   OwningMemoryBlock Buffer;
   size_t BufferSize;
